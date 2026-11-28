@@ -316,7 +316,7 @@ def music_span(
 ) -> Tuple[float, float]:
     """``(music_start, music_end)`` with lead-in and run-out trimmed.
 
-    Music starts where the level first stays above ``floor_db`` for
+    Music starts where the smoothed level first stays above ``floor_db`` for
     ``sustain_s`` (at least ``sustain_fraction`` of the frames in that
     window) and ends at the last such point.  Returns ``(0, total)`` when
     no sustained music is found.
@@ -327,7 +327,7 @@ def music_span(
     if n < win:
         return 0.0, total
 
-    above = (db > floor_db).astype(np.int32)
+    above = (smooth_envelope(db, frame_s) > floor_db).astype(np.int32)
     csum = np.concatenate(([0], np.cumsum(above)))
     counts = csum[win:] - csum[:-win]  # above-count of window starting at i
     ok = np.flatnonzero(counts >= sustain_fraction * win)

@@ -348,6 +348,14 @@ def test_music_span_survives_brief_dips_in_music():
     assert abs(end - 22.05) < 0.05
 
 
+def test_music_span_keeps_sparse_pulsed_ending():
+    pulses = [(0.07, LOUD), (0.03, QUIET)] * 150
+    env = make_env([(8, QUIET), (30, LOUD)] + pulses + [(60, QUIET)])
+    start, end = music_span(env, FRAME)
+    assert start == pytest.approx(8.0, abs=0.05)
+    assert end == pytest.approx(53.0, abs=0.4)
+
+
 def test_music_span_no_music_returns_whole_file():
     env = make_env([(20, QUIET)])
     assert music_span(env, FRAME) == (0.0, 20.0)
