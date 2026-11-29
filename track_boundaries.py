@@ -305,6 +305,10 @@ def gaps_from_envelope(
 MUSIC_FLOOR_DB = -38.0
 MUSIC_SUSTAIN_S = 1.0
 MUSIC_SUSTAIN_FRACTION = 0.9
+# The end needs less: an ending of sparse hits keeps ~55-60 % of frames above
+# the floor (gaps longer than the smoothing window), while a run-out stays near
+# 0-10 %. The start keeps 0.9 so a needle-drop thump is not taken for music.
+MUSIC_END_SUSTAIN_FRACTION = 0.5
 
 
 def music_span(
@@ -313,6 +317,7 @@ def music_span(
     floor_db: float = MUSIC_FLOOR_DB,
     sustain_s: float = MUSIC_SUSTAIN_S,
     sustain_fraction: float = MUSIC_SUSTAIN_FRACTION,
+    end_sustain_fraction: float = MUSIC_END_SUSTAIN_FRACTION,
 ) -> Tuple[float, float]:
     """``(music_start, music_end)`` with lead-in and run-out trimmed.
 
@@ -333,8 +338,9 @@ def music_span(
     ok = np.flatnonzero(counts >= sustain_fraction * win)
     if ok.size == 0:
         return 0.0, total
+    ok_end = np.flatnonzero(counts >= min(sustain_fraction, end_sustain_fraction) * win)
 
-    first_win, last_win = int(ok[0]), int(ok[-1])
+    first_win, last_win = int(ok[0]), int(ok_end[-1])
     # Tighten to the actual first/last above-floor frame inside the windows.
     start_idx = first_win + int(np.argmax(above[first_win : first_win + win]))
     tail = above[last_win : last_win + win]

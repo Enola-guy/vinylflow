@@ -356,6 +356,17 @@ def test_music_span_keeps_sparse_pulsed_ending():
     assert end == pytest.approx(53.0, abs=0.4)
 
 
+def test_music_span_keeps_ending_with_long_gaps_between_hits():
+    # Terrence Dixon - Minimalism II A2 (2026-11-29): the last ~7 s are hits
+    # with gaps longer than the smoothing window, ~57 % of frames above the
+    # floor even after smoothing, so a 90 % end test cut 7 s of music.
+    hits = [(0.4, LOUD), (0.3, QUIET)] * 20
+    env = make_env([(8, QUIET), (30, LOUD)] + hits + [(60, QUIET)])
+    start, end = music_span(env, FRAME)
+    assert start == pytest.approx(8.0, abs=0.05)
+    assert end == pytest.approx(51.7, abs=0.4)
+
+
 def test_music_span_no_music_returns_whole_file():
     env = make_env([(20, QUIET)])
     assert music_span(env, FRAME) == (0.0, 20.0)
