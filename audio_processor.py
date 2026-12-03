@@ -445,24 +445,36 @@ class AudioProcessor:
 
         return self.refine_tracks(db, best_tracks), best_info
 
-    def _build_restoration_filters(self, restoration_level: int, hum_freq: int = 0) -> Optional[str]:
-        """Build an ffmpeg -af filter chain for audio restoration.
+    def _build_restoration_filters(
+        self, restoration_level: int, hum_freq: int = 0, sample_rate: Optional[int] = None,
+    ) -> Optional[str]:
+        """Build the ffmpeg filter chain for levels 0 (none) through 3 (strong-denoise).
 
-        Args:
-            restoration_level: 0=disabled, 1=enabled
-            hum_freq: Optional hum notch frequency in Hz (0=off, 50=EU, 60=US)
-
-        Returns:
-            Filter chain string, or None if restoration is disabled
+        hum_freq is kept for compatibility. No level applies a hum notch.
         """
-        if restoration_level != 1:
+        if restoration_level == 0:
             return None
+        if restoration_level not in (1, 2, 3):
+            raise ValueError(f"Unknown restoration level: {restoration_level}")
 
-        # highpass=f=15: removes inaudible turntable motor rumble (below 15 Hz) without touching bass
-        # adeclick=t=3:b=3: conservative click/pop removal (threshold 3 vs default 2, less likely to catch drum transients)
+        # The 15 Hz highpass removes turntable rumble below the audible bass range.
+        # Level 1 uses a more conservative click threshold to preserve transients.
         # No loudnorm: it levelled every track to the same loudness (losing the
         # album's balance) and resampled the output to 192 kHz.
-        filters = ["highpass=f=15", "adeclick=t=3:b=3"]
+        declick = "adeclick=t=3:b=3" if restoration_level == 1 else "adeclick=t=2:b=2"
+        filters = ["highpass=f=15", declick]
+        if restoration_level == 3:
+            if not sample_rate:
+                raise ValueError("Restoration level 3 requires a sample rate")
+            # afftdn delays audio by 25 ms. Pad at EOF so trimming the delay
+            # preserves the last samples even when there's no post-roll.
+            delay = int(sample_rate * 0.025)
+            filters.extend([
+                f"apad=pad_len={delay}",
+                "afftdn=nr=10:nf=-50",
+                f"atrim=start_sample={delay}",
+                "asetpts=PTS-STARTPTS",
+            ])
         return ", ".join(filters)
 
     def extract_track(
@@ -484,8 +496,8 @@ class AudioProcessor:
             output_file: Output file path
             output_format: One of 'flac', 'mp3', 'aiff'
             verbose: Print detailed output
-            restoration_level: 0=none, 1=light clean, 2=full restore
-            hum_freq: Electrical hum frequency in Hz (50 or 60) for full restore
+            restoration_level: 0=none, 1=soft, 2=strong, 3=strong-denoise
+            hum_freq: Retained for compatibility
 
         Returns:
             True if successful
@@ -498,7 +510,13 @@ class AudioProcessor:
         # -ss/-t before -i: input-side seek, so ffmpeg jumps straight to the
         # track instead of decoding everything before it. Sample-accurate for
         # PCM WAV/AIFF input.
-        af_chain = self._build_restoration_filters(restoration_level, hum_freq)
+        sample_rate = None
+        if restoration_level == 3:
+            _, sample_rate = self.probe_info(input_file)
+            if not sample_rate:
+                print(f"Error: Could not determine the sample rate for denoising {input_file}")
+                return False
+        af_chain = self._build_restoration_filters(restoration_level, hum_freq, sample_rate)
         # Filtered cuts are read with pre/post-roll and trimmed sample-exactly
         # after the filters; unfiltered cuts stay untouched.
         window = self.padded_cut(input_file, track.start, track.end) if af_chain else None

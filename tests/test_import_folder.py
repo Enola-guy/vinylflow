@@ -204,6 +204,18 @@ def test_missing_source_returns_410(env):
     assert client.get(f"/api/waveform-peaks/{sid}").status_code == 410
 
 
+@pytest.mark.parametrize("level", [4, -1])
+def test_process_refuses_unknown_restoration_level(level):
+    response = client.post("/api/process", json={
+        "file_id": "unused",
+        "release_id": 1,
+        "track_mapping": [],
+        "restoration_level": level,
+    })
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "restoration_level"]
+
+
 def test_config_import_dir_read_only(env):
     imp, _, root = env
     assert client.get("/api/config").json()["import_dir"] == str(imp)

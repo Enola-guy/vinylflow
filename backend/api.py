@@ -337,7 +337,7 @@ class ProcessRequest(BaseModel):
     reversed: bool = False
     track_boundaries: Optional[List[TrackBoundary]] = None
     output_format: str = "flac"  # 'flac', 'mp3', or 'aiff'
-    restoration_level: int = 0   # 0=none, 1=light clean, 2=full restore
+    restoration_level: int = Field(default=0, ge=0, le=3)  # none, soft, strong, strong-denoise
     hum_freq: int = 50           # Electrical hum frequency in Hz (50=EU, 60=US)
     album_description: Optional[bool] = None  # Wikipedia lead paragraph in the Comment tag; the request can only turn the saved setting off
 

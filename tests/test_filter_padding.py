@@ -3,6 +3,7 @@ and trimmed sample-exactly afterwards.  Real ffmpeg, offline."""
 
 import shutil
 import wave
+from itertools import combinations
 
 import numpy as np
 import pytest
@@ -142,3 +143,66 @@ def test_unfiltered_export_is_the_plain_cut(tones, tmp_path):
     got = _export(tones, tmp_path / "plain.flac", start, end)
     ref = _decode(tones)[round(start * SR):round(end * SR)]
     assert len(got) == len(ref) and np.max(np.abs(got - ref)) == 0
+
+
+@needs_ffmpeg
+def test_levels_differ(tones, tmp_path):
+    audio = _decode(tones)
+    clicks = np.linspace(5 * SR, 8 * SR, 40, dtype=int)
+    audio[clicks] += 0.5
+    source = tmp_path / "clicks.wav"
+    _write(source, audio)
+
+    outputs = [
+        _export(source, tmp_path / f"level-{level}.flac", *_MID, restoration_level=level)
+        for level in range(4)
+    ]
+    # The unfiltered seek can round the duration one sample differently.
+    length = min(map(len, outputs))
+    for first, second in combinations(range(4), 2):
+        difference = outputs[first][:length] - outputs[second][:length]
+        assert np.max(np.abs(difference)) > 1e-4, (first, second)
+
+
+@pytest.fixture(scope="module", params=[44100, 96000])
+def white_noise(request, tmp_path_factory):
+    sr = request.param
+    source = tmp_path_factory.mktemp("noise") / "noise.wav"
+    rng = np.random.default_rng(42)
+    _write(source, rng.uniform(-0.2, 0.2, (12 * sr, 2)), sr)
+    return source, sr
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("span", [_MID, (0.0, 4.0), (8.0, 12.0)])
+def test_denoise_is_aligned(white_noise, tmp_path, span):
+    source, sr = white_noise
+    start, end = span
+    strong = _export(source, tmp_path / "strong.flac", start, end, restoration_level=2)
+    denoised = _export(source, tmp_path / "denoised.flac", start, end, restoration_level=3)
+    assert len(denoised) == round(end * sr) - round(start * sr)
+    assert len(strong) == len(denoised)
+
+    # Pad the FFT to measure linear cross-correlation with zero lag at index 0.
+    fft_size = 1 << (2 * len(denoised) - 1).bit_length()
+    correlation = np.fft.irfft(
+        np.fft.rfft(denoised[:, 0], n=fft_size)
+        * np.fft.rfft(strong[:, 0], n=fft_size).conj()
+    )
+    assert np.argmax(correlation) == 0
+    assert np.sqrt(np.mean((denoised[-500:] - strong[-500:]) ** 2)) < 0.02
+
+
+@needs_ffmpeg
+def test_denoise_needs_a_sample_rate(tones, tmp_path, monkeypatch):
+    processor = AudioProcessor()
+    monkeypatch.setattr(processor, "probe_info", lambda path: (None, None))
+    output = tmp_path / "denoised.flac"
+
+    assert not processor.extract_track(tones, Track(1, *_MID), output, restoration_level=3)
+    assert not output.exists()
+
+
+def test_unknown_level_is_refused():
+    with pytest.raises(ValueError):
+        AudioProcessor()._build_restoration_filters(4)
