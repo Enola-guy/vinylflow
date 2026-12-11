@@ -1,6 +1,8 @@
 FROM python:3.11-slim
 
 # Install system dependencies
+# APT_REFRESH busts the layer cache to pick up ffmpeg >= 7.1.6 (CVE-2026-135736)
+ARG APT_REFRESH=2026-12-11
 RUN apt-get update && apt-get install -y \
     ffmpeg \
     libsndfile1 \
